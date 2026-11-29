@@ -34,16 +34,24 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          TARGET_DIR=$(find . -maxdepth 3 -name "settings.gradle.kts" -o -name "settings.gradle" | head -n 1 | xargs -r dirname)
+          for z in *.zip */*.zip; do
+            if [ -f "$z" ] && unzip -l "$z" 2>/dev/null | grep -qE "build\.gradle(\.kts)?|settings\.gradle(\.kts)?"; then
+              unzip -o "$z" -d extracted_project
+            fi
+          done
+
+          TARGET_DIR=$(find . -maxdepth 4 -name "settings.gradle.kts" -o -name "settings.gradle" | head -n 1 | xargs -r dirname)
           if [ -z "$TARGET_DIR" ]; then
-            TARGET_DIR=$(find . -maxdepth 4 -name "build.gradle.kts" -o -name "build.gradle" | head -n 1 | xargs -r dirname)
+            TARGET_DIR=$(find . -maxdepth 5 -name "build.gradle.kts" -o -name "build.gradle" | head -n 1 | xargs -r dirname)
           fi
+
           if [ -z "$TARGET_DIR" ]; then
-            echo "Struktur repo saat ini:"
-            find . -maxdepth 3 -not -path '*/.*'
+            echo "File project Android tidak ditemukan di repo maupun zip"
+            ls -la
             exit 1
           fi
-          echo "Menggunakan folder project: $TARGET_DIR"
+
+          echo "Folder project: $TARGET_DIR"
           cd "$TARGET_DIR"
           if [ -f "gradlew" ]; then
             chmod +x gradlew
@@ -57,3 +65,4 @@ jobs:
         with:
           name: ZanStoreVIP-apk
           path: "**/build/outputs/apk/debug/*.apk"
+          
