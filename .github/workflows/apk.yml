@@ -34,18 +34,22 @@ jobs:
 
       - name: Build Debug APK
         run: |
+          TARGET_DIR=$(find . -maxdepth 3 -name "settings.gradle.kts" -o -name "settings.gradle" | head -n 1 | xargs -r dirname)
+          if [ -z "$TARGET_DIR" ]; then
+            TARGET_DIR=$(find . -maxdepth 4 -name "build.gradle.kts" -o -name "build.gradle" | head -n 1 | xargs -r dirname)
+          fi
+          if [ -z "$TARGET_DIR" ]; then
+            echo "Struktur repo saat ini:"
+            find . -maxdepth 3 -not -path '*/.*'
+            exit 1
+          fi
+          echo "Menggunakan folder project: $TARGET_DIR"
+          cd "$TARGET_DIR"
           if [ -f "gradlew" ]; then
             chmod +x gradlew
             ./gradlew assembleDebug --no-daemon --stacktrace
-          elif [ -f "build.gradle.kts" ]; then
-            gradle assembleDebug --no-daemon --stacktrace
-          elif [ -f "ZanStoreVIP/gradlew" ]; then
-            cd ZanStoreVIP && chmod +x gradlew && ./gradlew assembleDebug --no-daemon --stacktrace
-          elif [ -f "ZanStoreVIP/build.gradle.kts" ]; then
-            cd ZanStoreVIP && gradle assembleDebug --no-daemon --stacktrace
           else
-            echo "Project Android tidak ditemukan"
-            exit 1
+            gradle assembleDebug --no-daemon --stacktrace
           fi
 
       - name: Upload APK Artifact
@@ -53,4 +57,3 @@ jobs:
         with:
           name: ZanStoreVIP-apk
           path: "**/build/outputs/apk/debug/*.apk"
-          
