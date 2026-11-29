@@ -16,17 +16,29 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Locate Project Root Directory
+      - name: Prepare Project Files (Auto-Extract ZIP if needed)
         id: locate
         shell: bash
         run: |
-          SETTINGS_FILE=$(find . -maxdepth 4 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1)
+          SETTINGS_FILE=$(find . -maxdepth 5 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) ! -path "*/.*" | head -n 1 || true)
+
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: File settings.gradle.kts tidak ditemukan di repository!"
-            echo "Pastikan seluruh isi folder project (app/, build.gradle.kts, settings.gradle.kts) sudah di-upload ke GitHub."
+            echo "File settings.gradle.kts belum ada, mencari file .zip proyek di repository..."
+            ZIP_FILE=$(find . -maxdepth 4 -name "*.zip" ! -path "*/.*" | head -n 1 || true)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Menemukan ZIP: $ZIP_FILE — mengekstrak ke _extracted_src..."
+              mkdir -p _extracted_src
+              unzip -o -q "$ZIP_FILE" -d _extracted_src
+              SETTINGS_FILE=$(find _extracted_src -maxdepth 5 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1 || true)
+            fi
+          fi
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: File settings.gradle.kts tidak ditemukan di repository maupun di dalam ZIP!"
             ls -la
             exit 1
           fi
+
           PROJ_DIR=$(dirname "$SETTINGS_FILE")
           echo "Project root ditemukan di: $PROJ_DIR"
           echo "proj_dir=$PROJ_DIR" >> "$GITHUB_OUTPUT"
