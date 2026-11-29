@@ -3,9 +3,7 @@ name: Build ZanStoreVIP v3.4 APK
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: ["main", "master"]
 
 permissions:
   contents: write
@@ -28,18 +26,39 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # Gunakan Android SDK yang sudah tersedia di runner GitHub.
+      # Jangan memasang paket "tools" lama karena sudah tidak tersedia.
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
-      - name: Install Android SDK components
-        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo "sdkmanager tidak ditemukan di $SDK"
+            exit 1
+          fi
+
+          chmod +x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+          echo "Android SDK siap:"
+          ls -la "$SDK/platforms"
+          ls -la "$SDK/build-tools"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: "8.7"
 
       - name: Build Debug APK
         run: gradle --no-daemon --stacktrace assembleDebug
@@ -50,7 +69,7 @@ jobs:
           set -euo pipefail
           APK_PATH="$(find app/build/outputs/apk/debug -type f -name '*.apk' -print -quit)"
           if [[ -z "$APK_PATH" ]]; then
-            echo 'APK tidak ditemukan. Periksa log build.'
+            echo "APK tidak ditemukan. Periksa log build."
             exit 1
           fi
           mkdir -p dist
