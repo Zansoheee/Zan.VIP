@@ -16,17 +16,29 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Cari folder project Android secara otomatis (root atau subfolder mana pun)
+      # Cari project Android. Kalau repository hanya berisi file .zip, otomatis diekstrak.
       - name: Locate Gradle project
         shell: bash
         run: |
-          F=$(find . -maxdepth 5 \( -name settings.gradle.kts -o -name settings.gradle \) -not -path "*/.git/*" -not -path "*/build/*" | awk '{print length, $0}' | sort -n | head -n 1 | cut -d' ' -f2-)
+          find_settings() {
+            find "$1" -maxdepth 5 \( -name settings.gradle.kts -o -name settings.gradle \) -not -path "*/.git/*" -not -path "*/build/*" | awk '{print length, $0}' | sort -n | head -n 1 | cut -d' ' -f2-
+          }
+          F=$(find_settings .)
           if [ -z "$F" ]; then
-            echo "::error::settings.gradle(.kts) tidak ditemukan. Isi repository:"
+            Z=$(find . -maxdepth 3 -iname "*.zip" -not -path "./.git/*" | head -n 1)
+            if [ -n "$Z" ]; then
+              echo "Project belum diekstrak, mengekstrak: $Z"
+              mkdir -p "$RUNNER_TEMP/proj"
+              unzip -q -o "$Z" -d "$RUNNER_TEMP/proj"
+              F=$(find_settings "$RUNNER_TEMP/proj")
+            fi
+          fi
+          if [ -z "$F" ]; then
+            echo "::error::settings.gradle(.kts) tidak ditemukan di repository maupun di dalam file zip."
             find . -maxdepth 3 -not -path "./.git/*" | head -n 80
             exit 1
           fi
-          DIR=$(dirname "$F")
+          DIR=$(cd "$(dirname "$F")" && pwd)
           echo "Project Gradle ditemukan di: $DIR"
           echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
 
@@ -85,4 +97,3 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: ZanStoreVIP build ${{ github.run_number }}
           files: dist/ZanStoreVIP.apk
-          
