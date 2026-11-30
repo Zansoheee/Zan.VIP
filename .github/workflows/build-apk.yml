@@ -2,25 +2,68 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+      - master
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Tipe build yang ingin dijalankan"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - debug
+          - release
+          - both
 
 permissions:
   contents: write
 
+env:
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4g"
+  ANDROID_HOME: "/usr/local/lib/android/sdk"
+  ANDROID_SDK_ROOT: "/usr/local/lib/android/sdk"
+
 jobs:
-  build:
+  build-android-apk:
+    name: Build APK (${{ github.ref_name }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Set up JDK 17
+      - name: Validate project files & Gradle wrapper
+        run: |
+          set -euo pipefail
+          echo "=== Mengecek struktur direktori proyek ==="
+          ls -la
+          ls -la app || true
+
+          if [ ! -f "./gradlew" ]; then
+            echo "File ./gradlew tidak ditemukan di root repository!"
+            exit 1
+          fi
+
+          chmod +x gradlew
+          echo "Izin eksekusi ./gradlew berhasil diatur."
+
+      - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -28,18 +71,91 @@ jobs:
           packages: |
             platform-tools
             platforms;android-34
+            platforms;android-35
             build-tools;34.0.0
+            build-tools;35.0.0
 
-      - name: Grant execute permission for Gradle wrapper
-        run: chmod +x gradlew
+      - name: Verify Android SDK environment
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT}"
+          ls -la "${ANDROID_HOME}" || true
+          ls -la "${ANDROID_HOME}/platforms" || true
+          ls -la "${ANDROID_HOME}/build-tools" || true
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Cache Gradle & Android build caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
 
-      - name: Upload Debug APK artifact
+      - name: Run Lint & Build Debug APK
+        if: ${{ github.event.inputs.build_type != 'release' }}
+        run: |
+          set -euo pipefail
+          ./gradlew clean assembleDebug --stacktrace
+
+      - name: Build Unsigned/Signed Release APK
+        if: ${{ github.event.inputs.build_type == 'release' || github.event.inputs.build_type == 'both' || startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease --stacktrace
+
+      - name: Collect & organize output APKs
+        id: collect_apk
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts-out
+          TIMESTAMP=$(date +"%Y%m%d-%H%M%S")
+          SHORT_SHA="${GITHUB_SHA::7}"
+
+          DEBUG_COUNT=0
+          RELEASE_COUNT=0
+
+          if [ -d "app/build/outputs/apk/debug" ]; then
+            for apk in app/build/outputs/apk/debug/*.apk; do
+              [ -e "$apk" ] || continue
+              BASE_NAME=$(basename "$apk" .apk)
+              cp "$apk" "artifacts-out/${BASE_NAME}-${SHORT_SHA}-${TIMESTAMP}.apk"
+              DEBUG_COUNT=$((DEBUG_COUNT + 1))
+            done
+          fi
+
+          if [ -d "app/build/outputs/apk/release" ]; then
+            for apk in app/build/outputs/apk/release/*.apk; do
+              [ -e "$apk" ] || continue
+              BASE_NAME=$(basename "$apk" .apk)
+              cp "$apk" "artifacts-out/${BASE_NAME}-${SHORT_SHA}-${TIMESTAMP}.apk"
+              RELEASE_COUNT=$((RELEASE_COUNT + 1))
+            done
+          fi
+
+          echo "Total Debug APK: ${DEBUG_COUNT}"
+          echo "Total Release APK: ${RELEASE_COUNT}"
+          ls -lh artifacts-out
+
+          if [ "$DEBUG_COUNT" -eq 0 ] && [ "$RELEASE_COUNT" -eq 0 ]; then
+            echo "Tidak ada file APK yang dihasilkan!"
+            exit 1
+          fi
+
+      - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: android-apk-${{ github.run_number }}
+          path: artifacts-out/*.apk
+          retention-days: 14
           if-no-files-found: error
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts-out/*.apk
+          generate_release_notes: true
           
