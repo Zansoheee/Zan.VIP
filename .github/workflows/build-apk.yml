@@ -46,6 +46,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Kalau repo hanya berisi file .zip proyek, ekstrak dulu.
+          if ! find . -maxdepth 4 \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) -not -path './.git/*' | grep -q .; then
+            ZIP="$(find . -maxdepth 2 -type f -name '*.zip' -not -path './.git/*' | head -n 1)"
+            if [[ -n "$ZIP" ]]; then
+              echo "Mengekstrak $ZIP"
+              mkdir -p _project
+              unzip -q -o "$ZIP" -d _project
+            fi
+          fi
           SETTINGS="$(find . -maxdepth 4 -type f \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) -not -path '*/node_modules/*' | awk -F/ '{print NF, $0}' | sort -n | head -n 1 | cut -d' ' -f2-)"
           if [[ -z "$SETTINGS" ]]; then
             echo "settings.gradle(.kts) tidak ditemukan di repo. Pastikan file proyek Android sudah di-upload."
