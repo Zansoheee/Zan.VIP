@@ -40,14 +40,33 @@ jobs:
         with:
           gradle-version: "8.7"
 
+      # Cari folder proyek Android (berisi settings.gradle[.kts]),
+      # karena file proyek bisa saja berada di dalam subfolder repo.
+      - name: Find Android project folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          SETTINGS="$(find . -maxdepth 4 -type f \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) -not -path '*/node_modules/*' | awk -F/ '{print NF, $0}' | sort -n | head -n 1 | cut -d' ' -f2-)"
+          if [[ -z "$SETTINGS" ]]; then
+            echo "settings.gradle(.kts) tidak ditemukan di repo. Pastikan file proyek Android sudah di-upload."
+            find . -maxdepth 3 -not -path './.git*' | head -n 100
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$SETTINGS")"
+          echo "Folder proyek: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
       - name: Build Debug APK
-        run: gradle --no-daemon --stacktrace assembleDebug
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon --stacktrace assembleDebug
 
       - name: Prepare APK
         shell: bash
         run: |
           set -euo pipefail
-          APK_PATH="$(find app/build/outputs/apk/debug -type f -name '*.apk' -print -quit)"
+          APK_PATH="$(find "$PROJECT_DIR/app/build/outputs/apk/debug" -type f -name '*.apk' -print -quit)"
           if [[ -z "$APK_PATH" ]]; then
             echo "APK tidak ditemukan. Periksa log build."
             exit 1
